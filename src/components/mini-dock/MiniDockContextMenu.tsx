@@ -1,26 +1,21 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArchiveRestore,
+  AudioLines,
   Copy,
   ExternalLink,
   FileCheck2,
   FolderOpen,
-  Hash,
-  History,
+  Folders,
   Inbox,
   Layers,
-  LayoutGrid,
-  Music,
-  Pencil,
-  Sparkles,
   Star,
-  Trash2,
 } from "lucide-react";
 import { DEFAULT_SHORTCUTS } from "../../constants/shortcuts";
 import { Z_INDEX } from "../../constants/zIndex";
 import { useSampleStore } from "../../store/useSampleStore";
 import { SampleItem } from "../../types";
+import { getParentDirectoryPath } from "../../utils/clipboard";
 import { formatShortcutDisplay } from "../../utils/shortcuts";
 import {
   handleContextMenuKeyDown,
@@ -31,6 +26,10 @@ import {
   fetchSampleRenameHistory,
   SampleRenameHistoryItem,
 } from "../common/RenameHistoryList";
+import {
+  MiniDockFileOpsSection,
+  MiniDockOrganizeSection,
+} from "./MiniDockContextSections";
 import {
   MiniDockContextSubmenu,
   MiniDockSubmenuAnchor,
@@ -53,10 +52,21 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
   onClose,
 }) => {
   const selectedSampleIds = useSampleStore((s) => s.selectedSampleIds);
+  const selectedCollectionId = useSampleStore((s) => s.selectedCollectionId);
+  const isSmartCollectionActive = useSampleStore(
+    (s) =>
+      s.selectedCollectionId !== null &&
+      Boolean(
+        s.collections
+          .find((c) => c.id === s.selectedCollectionId)
+          ?.smart_query?.trim()
+      )
+  );
   const enableLicensesSystem = useSampleStore((s) => s.enableLicensesSystem);
   const enableAdvancedFileOps = useSampleStore((s) => s.enableAdvancedFileOps);
   const binFilterActive = useSampleStore((s) => s.binFilterActive);
   const trashFilterActive = useSampleStore((s) => s.trashFilterActive);
+  const aiModelReady = useSampleStore((s) => s.aiModelStatus?.ready ?? false);
   const shortcuts = useSampleStore((s) => s.shortcuts);
   const collections = useSampleStore((s) => s.collections);
   const samples = useSampleStore((s) => s.samples);
@@ -64,6 +74,7 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
   const genres = useSampleStore((s) => s.genres);
 
   const toggleFavorite = useSampleStore((s) => s.toggleFavorite);
+  const toggleFavoritesBatch = useSampleStore((s) => s.toggleFavoritesBatch);
   const addSamplesToBin = useSampleStore((s) => s.addSamplesToBin);
   const removeSamplesFromBin = useSampleStore((s) => s.removeSamplesFromBin);
   const sendSamplesToLayers = useSampleStore((s) => s.sendSamplesToLayers);
@@ -71,10 +82,14 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
   const addSamplesToCollectionBatch = useSampleStore(
     (s) => s.addSamplesToCollectionBatch
   );
+  const removeSamplesFromCollection = useSampleStore(
+    (s) => s.removeSamplesFromCollection
+  );
   const copyAttributionForSamples = useSampleStore(
     (s) => s.copyAttributionForSamples
   );
   const copySamplePaths = useSampleStore((s) => s.copySamplePaths);
+  const copySampleFolderPaths = useSampleStore((s) => s.copySampleFolderPaths);
   const showInFolder = useSampleStore((s) => s.showInFolder);
   const openBatchRenameModal = useSampleStore((s) => s.openBatchRenameModal);
   const requestMoveSamplesToTrash = useSampleStore(
@@ -151,7 +166,7 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
     const el = menuRef.current;
     const margin = 6;
     const menuWidth = Math.min(
-      el?.offsetWidth || 216,
+      el?.offsetWidth || 236,
       Math.max(140, window.innerWidth - margin * 2)
     );
     const menuHeight = el?.offsetHeight || 220;
@@ -208,25 +223,55 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
     setSubAnchor(null);
   };
 
-  const targetIds =
-    selectedSampleIds.length > 1 ? selectedSampleIds : [menu.sample.id];
-  const copyPathShortcutLabel = formatShortcutDisplay(
-    shortcuts.copyFilePath ?? DEFAULT_SHORTCUTS.copyFilePath,
-    { compact: true }
+  const targetIds = useMemo(
+    () => (selectedSampleIds.length > 1 ? selectedSampleIds : [menu.sample.id]),
+    [selectedSampleIds, menu.sample.id]
   );
-  const showInFolderShortcutLabel = formatShortcutDisplay(
-    shortcuts.showInFolder ?? DEFAULT_SHORTCUTS.showInFolder,
-    { compact: true }
+  const isMulti = targetIds.length > 1;
+  const activeMenuSample = useMemo(
+    () => samples.find((s) => s.id === menu.sample.id) ?? menu.sample,
+    [samples, menu.sample]
   );
+  const targetSamplesList = useMemo(() => {
+    if (!isMulti) return [activeMenuSample];
+    const targetSet = new Set(targetIds);
+    const matched = samples.filter((s) => targetSet.has(s.id));
+    return matched.length > 0 ? matched : [activeMenuSample];
+  }, [isMulti, targetIds, samples, activeMenuSample]);
+  const allTargetsAreFavorites = useMemo(
+    () =>
+      targetSamplesList.length > 0 &&
+      targetSamplesList.every((s) => s.is_favorite),
+    [targetSamplesList]
+  );
+  const uniqueFolderCount = useMemo(() => {
+    const folders = new Set<string>();
+    for (const s of targetSamplesList) {
+      const folder = (
+        s.folder_path?.trim() || getParentDirectoryPath(s.file_path)
+      ).toLowerCase();
+      if (folder) folders.add(folder);
+    }
+    return folders.size;
+  }, [targetSamplesList]);
+
+  const fmtKey = (k: keyof typeof DEFAULT_SHORTCUTS) =>
+    formatShortcutDisplay(shortcuts[k] ?? DEFAULT_SHORTCUTS[k] ?? "", {
+      compact: true,
+    });
+  const addToBinShortcutLabel = binFilterActive ? "Del" : fmtKey("addToBin");
+  const openTagShortcutLabel = fmtKey("openTagPicker");
+  const openGenreShortcutLabel = fmtKey("openGenrePicker");
+  const favShortcutLabel = fmtKey("toggleFavorite");
+  const copyPathShortcutLabel = fmtKey("copyFilePath");
+  const copyFolderShortcutLabel = fmtKey("copyFolderPath");
+  const showInFolderShortcutLabel = fmtKey("showInFolder");
+  const findSimilarShortcutLabel = fmtKey("findSimilar");
+  const removeCollectionShortcutLabel = fmtKey("removeFromCollection");
 
   const handleAddToLayer = (mode: "current" | "new") => {
-    const targetSet = new Set(targetIds);
-    const list =
-      targetIds.length > 1
-        ? samples.filter((s) => targetSet.has(s.id))
-        : [menu.sample];
     onClose();
-    void sendSamplesToLayers(list.length > 0 ? list : [menu.sample], mode);
+    void sendSamplesToLayers(targetSamplesList, mode);
   };
 
   return (
@@ -242,50 +287,34 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
           style={{ top: pos.y, left: pos.x, zIndex: Z_INDEX.floatingMenu }}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={handleContextMenuKeyDown}
-          className="fixed w-[216px] max-w-[calc(100vw-12px)] max-h-[82vh] overflow-y-auto bg-surface-2 border border-line-strong rounded-md py-1 text-[11px] text-fg shadow-2xl"
+          className="fixed w-[236px] max-w-[calc(100vw-12px)] max-h-[82vh] overflow-y-auto bg-surface-2 border border-line-strong rounded-md py-1 text-[11.5px] text-fg font-sans shadow-2xl outline-none select-none"
         >
-          {!trashFilterActive && menu.sample.id > 0 && (
-            <MenuItem
-              tone="accent"
-              compactHeight
-              icon={<Sparkles className="w-3.5 h-3.5 text-accent-fg" />}
-              label="Find Similar Audio (AI)"
-              onMouseEnter={clearSubmenuNow}
-              onClick={() => {
-                const sample = menu.sample;
-                onClose();
-                void findSimilarSamples(sample);
-              }}
-            />
-          )}
+          <div className="px-2.5 py-1 border-b border-line text-[10px] font-mono text-accent-fg truncate">
+            {isMulti
+              ? `${targetIds.length} samples selected`
+              : activeMenuSample.file_name}
+          </div>
 
-          {!trashFilterActive && menu.sample.id > 0 && (
-            <div
-              onClick={(e) => openSubmenu("layers", e.currentTarget)}
-              onMouseEnter={(e) => openSubmenu("layers", e.currentTarget)}
-              onMouseLeave={scheduleSubClose}
-            >
-              <SubmenuTriggerItem
-                isOpen={subAnchor?.kind === "layers"}
-                onOpen={() => {}}
-                icon={<Layers className="w-3.5 h-3.5 text-accent-fg" />}
-                label={
-                  targetIds.length > 1
-                    ? `Layers (${targetIds.length})`
-                    : "Layers"
-                }
-              />
-            </div>
-          )}
-
+          {/* 1. Workspace Actions (matches SampleContextMenu order) */}
           <MenuItem
             tone="accent"
             compactHeight
             icon={<Inbox className="w-3.5 h-3.5 text-accent-fg" />}
             label={
               binFilterActive
-                ? "Remove from Session Bin"
-                : "Add to Session Bin"
+                ? isMulti
+                  ? `Remove ${targetIds.length} from Bin`
+                  : "Remove from Bin"
+                : isMulti
+                ? `Add ${targetIds.length} to Bin`
+                : "Add to Bin"
+            }
+            rightSlot={
+              addToBinShortcutLabel ? (
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+                  {addToBinShortcutLabel}
+                </span>
+              ) : undefined
             }
             onMouseEnter={clearSubmenuNow}
             onClick={() => {
@@ -298,47 +327,17 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
             }}
           />
 
-          {!trashFilterActive && manualCollections.length > 0 && (
+          {!trashFilterActive && activeMenuSample.id > 0 && (
             <div
-              onClick={(e) => openSubmenu("collection", e.currentTarget)}
-              onMouseEnter={(e) => openSubmenu("collection", e.currentTarget)}
+              onClick={(e) => openSubmenu("layers", e.currentTarget)}
+              onMouseEnter={(e) => openSubmenu("layers", e.currentTarget)}
               onMouseLeave={scheduleSubClose}
             >
               <SubmenuTriggerItem
-                isOpen={subAnchor?.kind === "collection"}
+                isOpen={subAnchor?.kind === "layers"}
                 onOpen={() => {}}
-                icon={<LayoutGrid className="w-3.5 h-3.5 text-accent-fg" />}
-                label="Add to Collection"
-              />
-            </div>
-          )}
-
-          {!trashFilterActive && tags.length > 0 && (
-            <div
-              onClick={(e) => openSubmenu("tag", e.currentTarget)}
-              onMouseEnter={(e) => openSubmenu("tag", e.currentTarget)}
-              onMouseLeave={scheduleSubClose}
-            >
-              <SubmenuTriggerItem
-                isOpen={subAnchor?.kind === "tag"}
-                onOpen={() => {}}
-                icon={<Hash className="w-3.5 h-3.5 text-accent-fg" />}
-                label="Assign Tag"
-              />
-            </div>
-          )}
-
-          {!trashFilterActive && genres.length > 0 && (
-            <div
-              onClick={(e) => openSubmenu("genre", e.currentTarget)}
-              onMouseEnter={(e) => openSubmenu("genre", e.currentTarget)}
-              onMouseLeave={scheduleSubClose}
-            >
-              <SubmenuTriggerItem
-                isOpen={subAnchor?.kind === "genre"}
-                onOpen={() => {}}
-                icon={<Music className="w-3.5 h-3.5 text-accent-fg" />}
-                label="Genres & Moods"
+                icon={<Layers className="w-3.5 h-3.5 text-accent-fg shrink-0" />}
+                label={isMulti ? `Layers (${targetIds.length})` : "Layers"}
               />
             </div>
           )}
@@ -348,56 +347,135 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
               tone="accent"
               compactHeight
               icon={<FileCheck2 className="w-3.5 h-3.5 text-accent-fg" />}
-              label="Copy Credits"
+              label={
+                <span className="font-medium">
+                  {isMulti
+                    ? `Copy Credits (${targetIds.length})`
+                    : "Copy Credits"}
+                </span>
+              }
+              rightSlot={
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+                  Ctrl+Shift+C
+                </span>
+              }
               onMouseEnter={clearSubmenuNow}
               onClick={() => {
-                void copyAttributionForSamples([menu.sample]);
+                void copyAttributionForSamples(targetSamplesList);
                 onClose();
               }}
             />
           )}
 
+          {/* 2. Organize Actions */}
+          <MiniDockOrganizeSection
+            trashFilterActive={trashFilterActive}
+            isMulti={isMulti}
+            targetIds={targetIds}
+            hasManualCollections={manualCollections.length > 0}
+            hasTags={tags.length > 0}
+            hasGenres={genres.length > 0}
+            selectedCollectionId={selectedCollectionId}
+            isSmartCollectionActive={isSmartCollectionActive}
+            openTagShortcutLabel={openTagShortcutLabel}
+            openGenreShortcutLabel={openGenreShortcutLabel}
+            removeCollectionShortcutLabel={removeCollectionShortcutLabel}
+            subAnchor={subAnchor}
+            openSubmenu={openSubmenu}
+            scheduleSubClose={scheduleSubClose}
+            clearSubmenuNow={clearSubmenuNow}
+            onRemoveFromCollection={async (colId, ids) => {
+              onClose();
+              await removeSamplesFromCollection(colId, ids);
+            }}
+          />
+
+          <div className="my-1 border-t border-line" />
+
+          {/* 3. Favorites & File / Folder Path Actions */}
           <MenuItem
             tone="accent"
             compactHeight
             icon={
               <Star
                 className={`w-3.5 h-3.5 text-accent-fg ${
-                  menu.sample.is_favorite ? "fill-current" : ""
+                  (!isMulti && activeMenuSample.is_favorite) ||
+                  (isMulti && allTargetsAreFavorites)
+                    ? "fill-current"
+                    : ""
                 }`}
               />
             }
-            label={menu.sample.is_favorite ? "Remove Favorite" : "Add Favorite"}
+            label={
+              isMulti
+                ? allTargetsAreFavorites
+                  ? "Unfavorite Selected"
+                  : "Favorite Selected"
+                : activeMenuSample.is_favorite
+                ? "Remove from Favorites"
+                : "Add to Favorites"
+            }
+            rightSlot={
+              favShortcutLabel ? (
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+                  {favShortcutLabel}
+                </span>
+              ) : undefined
+            }
             onMouseEnter={clearSubmenuNow}
-            onClick={() => {
-              void toggleFavorite(menu.sample.id);
+            onClick={async () => {
+              if (isMulti) {
+                await toggleFavoritesBatch(targetIds, !allTargetsAreFavorites);
+              } else {
+                await toggleFavorite(activeMenuSample.id);
+              }
               onClose();
             }}
           />
-
-          <div className="my-0.5 border-t border-line" />
 
           <MenuItem
             tone="accent"
             compactHeight
             icon={<Copy className="w-3.5 h-3.5 text-accent-fg" />}
             label={
-              targetIds.length > 1
+              isMulti
                 ? `Copy File Paths (${targetIds.length})`
                 : "Copy File Path"
             }
             rightSlot={
               copyPathShortcutLabel ? (
-                <span className="font-mono text-[9.5px] text-fg-3">
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
                   {copyPathShortcutLabel}
                 </span>
               ) : undefined
             }
             onMouseEnter={clearSubmenuNow}
             onClick={() => {
-              const sample = menu.sample;
               onClose();
-              void copySamplePaths(targetIds.length > 1 ? undefined : [sample]);
+              void copySamplePaths(targetSamplesList);
+            }}
+          />
+
+          <MenuItem
+            tone="accent"
+            compactHeight
+            icon={<Folders className="w-3.5 h-3.5 text-accent-fg" />}
+            label={
+              uniqueFolderCount > 1
+                ? `Copy Folder Paths (${uniqueFolderCount})`
+                : "Copy Folder Path"
+            }
+            rightSlot={
+              copyFolderShortcutLabel ? (
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+                  {copyFolderShortcutLabel}
+                </span>
+              ) : undefined
+            }
+            onMouseEnter={clearSubmenuNow}
+            onClick={() => {
+              onClose();
+              void copySampleFolderPaths(targetSamplesList);
             }}
           />
 
@@ -408,7 +486,7 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
             label="Show in Explorer"
             rightSlot={
               showInFolderShortcutLabel ? (
-                <span className="font-mono text-[9.5px] text-fg-3">
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
                   {showInFolderShortcutLabel}
                 </span>
               ) : (
@@ -417,108 +495,63 @@ export const MiniDockContextMenu: React.FC<MiniDockContextMenuProps> = ({
             }
             onMouseEnter={clearSubmenuNow}
             onClick={() => {
-              const path = menu.sample.file_path;
+              const path = activeMenuSample.file_path;
               onClose();
               void showInFolder(path);
             }}
           />
 
-          {trashFilterActive ? (
+          {/* 4. Compact AI Action (Option 1A — aligned with SampleContextMenu) */}
+          {!trashFilterActive && activeMenuSample.id > 0 && !isMulti && (
             <>
-              <div className="my-0.5 border-t border-line" />
+              <div className="my-1 border-t border-line" />
               <MenuItem
                 tone="accent"
                 compactHeight
-                icon={<ArchiveRestore className="w-3.5 h-3.5 text-accent-fg" />}
-                label="Restore from Trash"
-                onMouseEnter={clearSubmenuNow}
-                onClick={() => {
-                  onClose();
-                  void restoreSamplesFromTrash(targetIds);
-                }}
-              />
-              <MenuItem
-                tone="accent"
-                compactHeight
-                icon={<Trash2 className="w-3.5 h-3.5 text-accent-fg" />}
-                label="Send to Recycle Bin"
-                onMouseEnter={clearSubmenuNow}
-                onClick={() => {
-                  onClose();
-                  void emptyAudifyTrash(targetIds);
-                }}
-              />
-            </>
-          ) : enableAdvancedFileOps ? (
-            <>
-              <div className="my-0.5 border-t border-line" />
-              {targetIds.length > 1 ? (
-                <MenuItem
-                  tone="accent"
-                  compactHeight
-                  icon={<Pencil className="w-3.5 h-3.5 text-accent-fg" />}
-                  label={`Batch Rename (${targetIds.length})...`}
-                  onMouseEnter={clearSubmenuNow}
-                  onClick={() => {
-                    const ids = [...targetIds];
-                    onClose();
-                    openBatchRenameModal(ids);
-                  }}
-                />
-              ) : (
-                <MenuItem
-                  tone="accent"
-                  compactHeight
-                  icon={<Pencil className="w-3.5 h-3.5 text-accent-fg" />}
-                  label="Rename File..."
-                  rightSlot={
-                    <span className="font-mono text-[9.5px] text-fg-3">F2</span>
-                  }
-                  onMouseEnter={clearSubmenuNow}
-                  onClick={() => {
-                    const id = menu.sample.id;
-                    onClose();
-                    openBatchRenameModal([id]);
-                  }}
-                />
-              )}
-              {targetIds.length === 1 && renameHistoryItems.length > 0 && (
-                <div
-                  onClick={(e) => openSubmenu("renameHistory", e.currentTarget)}
-                  onMouseEnter={(e) =>
-                    openSubmenu("renameHistory", e.currentTarget)
-                  }
-                  onMouseLeave={scheduleSubClose}
-                >
-                  <SubmenuTriggerItem
-                    isOpen={subAnchor?.kind === "renameHistory"}
-                    onOpen={() => {}}
-                    icon={<History className="w-3.5 h-3.5 text-accent-fg" />}
-                    label="Rename History"
-                    rightSlot={
-                      <span className="font-mono text-[9.5px] text-fg-3">
-                        {renameHistoryItems.length}
-                      </span>
-                    }
-                  />
-                </div>
-              )}
-              <MenuItem
-                tone="accent"
-                compactHeight
-                icon={<Trash2 className="w-3.5 h-3.5 text-accent-fg" />}
-                label="Move to Trash"
+                icon={<AudioLines className="w-3.5 h-3.5 text-accent-fg" />}
+                label="Find Similar Sounds"
                 rightSlot={
-                  <span className="font-mono text-[9.5px] text-fg-3">Del</span>
+                  !aiModelReady ? (
+                    <span className="font-mono text-[9px] text-fg-3">
+                      Setup
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+                      {findSimilarShortcutLabel}
+                    </span>
+                  )
+                }
+                title={
+                  aiModelReady
+                    ? "Find acoustically similar sounds in this library/folder"
+                    : "Requires local YAMNet AI model setup in Settings → AI"
                 }
                 onMouseEnter={clearSubmenuNow}
                 onClick={() => {
+                  const sample = activeMenuSample;
                   onClose();
-                  void requestMoveSamplesToTrash(targetIds);
+                  void findSimilarSamples(sample);
                 }}
               />
             </>
-          ) : null}
+          )}
+
+          <MiniDockFileOpsSection
+            trashFilterActive={trashFilterActive}
+            enableAdvancedFileOps={enableAdvancedFileOps}
+            targetIds={targetIds}
+            activeSampleId={activeMenuSample.id}
+            renameHistoryItems={renameHistoryItems}
+            subAnchor={subAnchor}
+            openSubmenu={openSubmenu}
+            scheduleSubClose={scheduleSubClose}
+            clearSubmenuNow={clearSubmenuNow}
+            onClose={onClose}
+            onRestoreFromTrash={restoreSamplesFromTrash}
+            onEmptyTrash={emptyAudifyTrash}
+            onOpenRename={openBatchRenameModal}
+            onMoveToTrash={requestMoveSamplesToTrash}
+          />
         </div>,
         document.body
       )}

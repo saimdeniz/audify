@@ -1,7 +1,11 @@
 import { DEFAULT_SHORTCUTS } from "../constants/shortcuts";
 import { getPlayheadSec } from "../store/playheadClock";
 import type { SampleStoreState } from "../store/useSampleStore";
-import { copyTextToClipboard } from "../utils/clipboard";
+import {
+  copyTextToClipboard,
+  formatPathsForClipboard,
+  getParentDirectoryPath,
+} from "../utils/clipboard";
 import { formatSecondsCode } from "../utils/format";
 import {
   isSafeGlobalShortcutInTextEntry,
@@ -68,6 +72,21 @@ export function handleSliceTextEntryUtility(
         .filter((s) => targetIds.has(s.id))
         .map((s) => s.slice_path);
       if (paths.length > 0) void copyTextToClipboard(paths.join("\n"));
+    }
+    return true;
+  }
+  const copyFolderKey =
+    state.shortcuts.copyFolderPath ?? DEFAULT_SHORTCUTS.copyFolderPath ?? "";
+  if (copyFolderKey && isSafeGlobalShortcutInTextEntry(e, copyFolderKey)) {
+    e.preventDefault();
+    if (!e.repeat) {
+      const targetIds = new Set(resolveTargetSliceIds(state));
+      const folderText = formatPathsForClipboard(
+        state.sliceHistory
+          .filter((s) => targetIds.has(s.id))
+          .map((s) => getParentDirectoryPath(s.slice_path))
+      );
+      if (folderText) void copyTextToClipboard(folderText);
     }
     return true;
   }
@@ -180,6 +199,33 @@ export function handleSliceModeKeyDown(
               paths.length === 1
                 ? "Copied slice file path"
                 : `Copied ${paths.length} slice paths`
+            );
+          }
+        });
+      }
+    }
+    return true;
+  }
+
+  const copyFolderKey =
+    state.shortcuts.copyFolderPath ?? DEFAULT_SHORTCUTS.copyFolderPath ?? "";
+  if (copyFolderKey && matchesShortcut(e, copyFolderKey)) {
+    e.preventDefault();
+    if (!e.repeat && targetIds.length > 0) {
+      const idSet = new Set(targetIds);
+      const folderText = formatPathsForClipboard(
+        state.sliceHistory
+          .filter((s) => idSet.has(s.id))
+          .map((s) => getParentDirectoryPath(s.slice_path))
+      );
+      if (folderText) {
+        void copyTextToClipboard(folderText).then((ok) => {
+          if (ok) {
+            const lineCount = folderText.split("\n").length;
+            state.setStatusMessage(
+              lineCount === 1
+                ? `Copied folder path: ${folderText}`
+                : `Copied ${lineCount} folder paths to clipboard`
             );
           }
         });

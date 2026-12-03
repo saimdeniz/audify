@@ -1,4 +1,9 @@
 import { foldSearchText } from "../format";
+import {
+  applyDottedAudioExtensionToken,
+  splitDottedAudioExtension,
+  SUPPORTED_AUDIO_EXT_SET,
+} from "./audioExtensionQuery";
 import { getHarmonicCamelotNeighbors, normalizeMusicalOrCamelotKey } from "./musicalKey";
 import { getKnownCustomFacetSlugs } from "./sampleIndex";
 import {
@@ -12,6 +17,9 @@ export interface SearchCandidateTerm {
   value: string;
   isPhrase: boolean;
   exactQuoted?: boolean;
+  /** Optional file extension filter parsed from dotted filenames like `growling-bear.mp3` or mid-typing `say1.wa`. */
+  fileExt?: string;
+  fileExtPrefix?: boolean;
 }
 
 export interface ParsedSearchQuery extends TechnicalFilterCriteria {
@@ -247,9 +255,12 @@ export function parseSmartSearchQuery(rawQuery: string): ParsedSearchQuery {
   for (let idx = 0; idx < lexed.length; idx++) {
     const tok = lexed[idx];
 
-    // Top-level standalone quoted phrase/word: `"heavy impact"`, `"whoosh"`, `"-3db"` (disables synonyms)
+    // Top-level standalone quoted phrase/word: `"heavy impact"`, `"whoosh"`, `"growling-bear-379127.mp3"` (disables synonyms)
     if (tok.wholeQuoted) {
-      const normPhrase = foldSearchText(tok.text)
+      const foldedQuoted = foldSearchText(tok.text);
+      const extSplit = splitDottedAudioExtension(foldedQuoted);
+      const stemSource = extSplit ? extSplit.stemPart : foldedQuoted;
+      const normPhrase = stemSource
         .replace(/[^\p{L}\p{N}]+/gu, " ")
         .trim();
       if (normPhrase) {
@@ -258,7 +269,13 @@ export function parseSmartSearchQuery(rawQuery: string): ParsedSearchQuery {
           value: normPhrase,
           isPhrase: isMultiWord,
           exactQuoted: true,
+          ...(extSplit && extSplit.ext
+            ? { fileExt: extSplit.ext, fileExtPrefix: extSplit.isPrefix }
+            : {}),
         });
+      } else if (extSplit && extSplit.ext && !extSplit.isPrefix) {
+        result.extTerms.push(extSplit.ext);
+        mergeNextWithOr = false;
       } else {
         mergeNextWithOr = false;
       }
@@ -440,9 +457,15 @@ export function parseSmartSearchQuery(rawQuery: string): ParsedSearchQuery {
       }
     }
 
-    // 4. Negative plain terms / quoted negative phrases (`-word`, `-"bad take"`)
+    // 4. Negative plain terms / quoted negative phrases (`-word`, `-"bad take"`, `-.mp3`)
     if (isNegated) {
-      if (tok.quoted && body.includes(" ")) {
+      if (
+        !tok.quoted &&
+        body.startsWith(".") &&
+        SUPPORTED_AUDIO_EXT_SET.has(body.slice(1))
+      ) {
+        result.excludeExtTerms.push(body.slice(1));
+      } else if (tok.quoted && body.includes(" ")) {
         const negPhrase = body.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
         if (negPhrase) result.negativePhrases.push(negPhrase);
       } else {
@@ -455,7 +478,7 @@ export function parseSmartSearchQuery(rawQuery: string): ParsedSearchQuery {
       continue;
     }
 
-    // 5. Standard positive term (may be hyphenated like "sci-fi" or pipe-joined `kick|snare`)
+    // 5. Standard positive term (may be hyphenated like "sci-fi", dotted filename `bear.mp3`, or pipe-joined `kick|snare`)
     if (!tok.quoted && lower.includes("|")) {
       const pipeAlts = lower
         .split("|")
@@ -468,6 +491,26 @@ export function parseSmartSearchQuery(rawQuery: string): ParsedSearchQuery {
         }
         continue;
       }
+    }
+
+    const nextTok = idx + 1 < lexed.length ? lexed[idx + 1] : null;
+    const nextIsOr =
+      nextTok !== null &&
+      !nextTok.quoted &&
+      (nextTok.text === "|" ||
+        nextTok.text === "||" ||
+        nextTok.text.toUpperCase() === "OR");
+
+    const extSplit = splitDottedAudioExtension(lower);
+    if (extSplit) {
+      mergeNextWithOr = applyDottedAudioExtensionToken(
+        extSplit,
+        result,
+        mergeNextWithOr,
+        nextIsOr,
+        pushPositiveCandidate
+      );
+      continue;
     }
 
     const subTokens = lower.split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 0);

@@ -4,6 +4,9 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 const SFX_THESAURUS_JSON: &str = include_str!("../../../../src/data/sfxThesaurus.json");
+const KNOWN_AUDIO_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "flac", "ogg", "aiff", "aif", "m4a", "opus", "aac",
+];
 
 #[derive(Deserialize)]
 struct RawThesaurusCluster {
@@ -354,9 +357,9 @@ pub(crate) fn build_fts_match_expression(
     let mut or_branches: Vec<Vec<String>> = vec![Vec::new()];
     for (raw_tok, is_quoted) in tokenize_fts_query_preserving_quotes(trimmed) {
         if is_quoted {
-            // Exact quoted token/phrase: skip synonym expansion!
+            // Exact quoted token/phrase: split dots & whitespace so `"growling-bear.mp3"` matches FTS5 tokens cleanly
             let words: Vec<String> = raw_tok
-                .split_whitespace()
+                .split(|c: char| c.is_whitespace() || c == '.')
                 .flat_map(|w| {
                     let c = clean_fts_term(w);
                     let f = clean_fts_term(&fold_turkish_to_ascii(&c));
@@ -419,6 +422,26 @@ pub(crate) fn build_fts_match_expression(
         if is_smart_search_skip_token(&raw_tok) {
             continue;
         }
+        if raw_tok.contains('.') {
+            // Split dotted filenames like `growling-bear-379127.mp3` or `say1.wav` so `.` never glues stem+ext in FTS5
+            let mut dot_clauses: Vec<String> = Vec::new();
+            for part in raw_tok.split('.').filter(|p| !p.trim().is_empty()) {
+                let lower_part = part.trim().to_ascii_lowercase();
+                if KNOWN_AUDIO_EXTENSIONS.contains(&lower_part.as_str()) {
+                    dot_clauses.push(format!("\"{}\"*", lower_part));
+                } else if let Some(expanded) =
+                    expand_token_to_fts_clause(part, use_synonyms, custom_synonyms)
+                {
+                    dot_clauses.push(expanded);
+                }
+            }
+            if !dot_clauses.is_empty() {
+                if let Some(last) = or_branches.last_mut() {
+                    last.extend(dot_clauses);
+                }
+            }
+            continue;
+        }
         if let Some(expanded) =
             expand_token_to_fts_clause(&raw_tok, use_synonyms, custom_synonyms)
         {
@@ -478,5 +501,41 @@ mod tests {
             "expected synonym expansion when enabled, got {}",
             expanded_expr
         );
+    }
+
+    #[test]
+    fn dotted_audio_filename_matches_in_real_sqlite_fts5() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE samples_fts USING fts5(
+                file_name,
+                file_path,
+                tags_text,
+                genre_meta,
+                tokenize = 'unicode61 remove_diacritics 2'
+            );
+            INSERT INTO samples_fts(rowid, file_name, file_path, tags_text, genre_meta)
+            VALUES
+                (1, 'growling-bear-379127.mp3', 'F:/SFX/Animals/growling-bear-379127.mp3', '', ''),
+                (2, 'growling-bear-379127.wav', 'F:/SFX/Animals/growling-bear-379127.wav', '', ''),
+                (3, 'say1.wav', 'F:/SFX/Minecraft/say1.wav', '', '');",
+        )
+        .unwrap();
+
+        let query_ids = |q: &str| -> Vec<i64> {
+            let expr = build_fts_match_expression(q, true, &[]).unwrap();
+            let mut stmt = conn
+                .prepare("SELECT rowid FROM samples_fts WHERE samples_fts MATCH ?1 ORDER BY rowid")
+                .unwrap();
+            stmt.query_map(params![expr], |row| row.get::<_, i64>(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+
+        assert_eq!(query_ids("growling-bear-379127.mp3"), vec![1]);
+        assert_eq!(query_ids("\"growling-bear-379127.mp3\""), vec![1]);
+        assert_eq!(query_ids("say1.wav"), vec![3]);
+        assert_eq!(query_ids(".mp3"), vec![1]);
     }
 }

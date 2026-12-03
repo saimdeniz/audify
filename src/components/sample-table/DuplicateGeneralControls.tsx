@@ -156,10 +156,15 @@ export const DuplicateGeneralControls: React.FC<DuplicateGeneralControlsProps> =
 
   return (
     <div
-      className={`border-t border-line flex items-center flex-wrap w-full ${
+      className={`border-t border-line flex flex-1 flex-wrap items-start justify-between w-full ${
         compact ? "pt-1.5 mt-0.5 gap-1" : "pt-2 mt-0.5 gap-1.5"
       }`}
     >
+      <div
+        className={`flex items-center flex-wrap ${
+          compact ? "gap-1" : "gap-1.5"
+        }`}
+      >
       <div className="inline-flex items-center rounded-[3px] border border-line bg-surface-3 p-0.5 shrink-0">
         {(
           [
@@ -333,8 +338,9 @@ export const DuplicateGeneralControls: React.FC<DuplicateGeneralControlsProps> =
           />
         )}
       </div>
+      </div>
 
-      <div className="ml-auto flex items-center gap-1.5 font-mono text-[10px] shrink-0">
+      <div className="ml-auto self-end flex items-center gap-1.5 font-mono text-[10px] shrink-0">
         {duplicateScanError ? (
           <span
             className="text-danger-fg truncate max-w-[200px]"

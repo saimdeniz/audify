@@ -11,6 +11,7 @@ import type { SampleItem } from "../../types";
 import {
   copyTextToClipboard,
   formatPathsForClipboard,
+  getParentDirectoryPath,
   resolveTargetSamples,
 } from "../../utils/clipboard";
 import {
@@ -312,5 +313,40 @@ export async function runCopySamplePaths(
     ctx.emitNotice(msg, "success");
   } else {
     ctx.emitNotice("Failed to copy file path to clipboard", "error");
+  }
+}
+
+export async function runCopySampleFolderPaths(
+  ctx: StoreSliceContext,
+  targetSamples?: SampleItem[]
+): Promise<void> {
+  const { allProfileSamples, samples, selectedSampleIds, selectedSample } =
+    ctx.get();
+  const list = resolveTargetSamples(
+    allProfileSamples,
+    samples,
+    selectedSampleIds,
+    selectedSample,
+    targetSamples
+  );
+  if (list.length === 0) return;
+
+  const folderPaths = list
+    .map((s) => s.folder_path?.trim() || getParentDirectoryPath(s.file_path))
+    .filter(Boolean);
+  const text = formatPathsForClipboard(folderPaths);
+  if (!text) return;
+
+  const copied = await copyTextToClipboard(text);
+  if (copied) {
+    const lineCount = text.split("\n").length;
+    const msg =
+      lineCount === 1
+        ? `Copied folder path: ${text}`
+        : `Copied ${lineCount} folder paths to clipboard`;
+    ctx.set({ statusMessage: msg });
+    ctx.emitNotice(msg, "success");
+  } else {
+    ctx.emitNotice("Failed to copy folder path to clipboard", "error");
   }
 }

@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Copy,
   ExternalLink,
+  Folders,
   Pencil,
   Play,
   Star,
@@ -14,7 +15,11 @@ import { DEFAULT_SHORTCUTS } from "../../constants/shortcuts";
 import { Z_INDEX } from "../../constants/zIndex";
 import { useSampleStore } from "../../store/useSampleStore";
 import { SliceHistoryEntry } from "../../types";
-import { copyTextToClipboard } from "../../utils/clipboard";
+import {
+  copyTextToClipboard,
+  formatPathsForClipboard,
+  getParentDirectoryPath,
+} from "../../utils/clipboard";
 import { formatShortcutDisplay } from "../../utils/shortcuts";
 import { handleContextMenuKeyDown, MenuItem } from "../common/MenuItem";
 
@@ -138,6 +143,10 @@ export const SliceContextMenu: React.FC<SliceContextMenuProps> = ({
   );
   const copyPathLabel = formatShortcutDisplay(
     shortcuts.copyFilePath ?? DEFAULT_SHORTCUTS.copyFilePath,
+    { compact: true }
+  );
+  const copyFolderLabel = formatShortcutDisplay(
+    shortcuts.copyFolderPath ?? DEFAULT_SHORTCUTS.copyFolderPath,
     { compact: true }
   );
   const showInFolderLabel = formatShortcutDisplay(
@@ -264,6 +273,36 @@ export const SliceContextMenu: React.FC<SliceContextMenuProps> = ({
               <span className="font-mono text-[9.5px] text-fg-3 ml-1">
                 {copyPathLabel}
               </span>
+            }
+          />
+
+          <MenuItem
+            compactHeight
+            tone="accent"
+            onClick={async () => {
+              const folderText = formatPathsForClipboard(
+                targetEntries.map((s) => getParentDirectoryPath(s.slice_path))
+              );
+              setContextMenu(null);
+              if (!folderText) return;
+              const ok = await copyTextToClipboard(folderText);
+              if (ok) {
+                const lineCount = folderText.split("\n").length;
+                setStatusMessage(
+                  lineCount === 1
+                    ? `Copied folder path: ${folderText}`
+                    : `Copied ${lineCount} folder paths to clipboard`
+                );
+              }
+            }}
+            icon={<Folders className="w-3.5 h-3.5 text-accent-fg" />}
+            label="Copy Folder Path"
+            rightSlot={
+              copyFolderLabel ? (
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+                  {copyFolderLabel}
+                </span>
+              ) : undefined
             }
           />
 

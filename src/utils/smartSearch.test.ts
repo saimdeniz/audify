@@ -9,6 +9,7 @@ import {
 } from "./search/searchAutocomplete";
 import {
   clearSmartSearchCache,
+  countSmartSearchMatches,
   executeSmartSearch,
   foldSearchText,
   parseSmartSearchQuery,
@@ -441,5 +442,87 @@ describe("smartSearch engine", () => {
       folderStats
     );
     expect(negPathCtx?.items[0].insertToken).toBe("-path:Ambient");
+  });
+
+  it("matches filenames searched with extensions, quotes, mid-typing prefixes, OR clauses, and version dots", () => {
+    const samples = [
+      makeSample({
+        id: 1,
+        file_name: "growling-bear-379127.mp3",
+        extension: "mp3",
+      }),
+      makeSample({
+        id: 2,
+        file_name: "growling-bear-379127.wav",
+        extension: "wav",
+      }),
+      makeSample({
+        id: 3,
+        file_name: "say1.wav",
+        extension: "wav",
+      }),
+      makeSample({
+        id: 4,
+        file_name: "say1.mp3",
+        extension: "mp3",
+      }),
+      makeSample({
+        id: 5,
+        file_name: "say2.mp3",
+        extension: "mp3",
+      }),
+      makeSample({
+        id: 6,
+        file_name: "kick_v1.2.wav",
+        extension: "wav",
+      }),
+    ];
+
+    // Exact filename with extension filters to matching extension only
+    expect(
+      executeSmartSearch(samples, "growling-bear-379127.mp3").map((s) => s.id)
+    ).toEqual([1]);
+    expect(countSmartSearchMatches(samples, "growling-bear-379127.mp3")).toBe(1);
+
+    // Quoted filename with extension
+    expect(
+      executeSmartSearch(samples, '"growling-bear-379127.mp3"').map((s) => s.id)
+    ).toEqual([1]);
+
+    // Mid-typing extension never flickers to empty
+    expect(
+      executeSmartSearch(samples, "growling-bear-379127.")
+        .map((s) => s.id)
+        .sort()
+    ).toEqual([1, 2]);
+    expect(
+      executeSmartSearch(samples, "growling-bear-379127.m").map((s) => s.id)
+    ).toEqual([1]);
+    expect(
+      executeSmartSearch(samples, "growling-bear-379127.mp").map((s) => s.id)
+    ).toEqual([1]);
+
+    // Per-branch extension scoping inside OR queries
+    expect(
+      executeSmartSearch(samples, "say1.wav OR say2.mp3")
+        .map((s) => s.id)
+        .sort()
+    ).toEqual([3, 5]);
+
+    // Standalone .ext and negated -.ext shorthands
+    expect(
+      executeSmartSearch(samples, ".mp3")
+        .map((s) => s.id)
+        .sort()
+    ).toEqual([1, 4, 5]);
+    expect(
+      executeSmartSearch(samples, "growling -.mp3").map((s) => s.id)
+    ).toEqual([2]);
+
+    // Numeric version dots continue working with and without audio extension
+    expect(executeSmartSearch(samples, "kick_v1.2").map((s) => s.id)).toEqual([6]);
+    expect(
+      executeSmartSearch(samples, "kick_v1.2.wav").map((s) => s.id)
+    ).toEqual([6]);
   });
 });

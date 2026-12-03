@@ -56,11 +56,16 @@ export const TrashActionToolbarStrip: React.FC<
 
   return (
     <div
-      className={`border-t border-line flex items-center flex-wrap w-full ${
+      className={`border-t border-line flex flex-1 flex-wrap items-start justify-between w-full ${
         compact ? "pt-1.5 mt-0.5 gap-1" : "pt-2 mt-0.5 gap-1.5"
       }`}
     >
-      {selectedIds.length > 0 && (
+      <div
+        className={`flex items-center flex-wrap ${
+          compact ? "gap-1" : "gap-1.5"
+        }`}
+      >
+        {selectedIds.length > 0 && (
         <button
           type="button"
           onClick={() => onRestoreSelected(selectedIds)}
@@ -120,17 +125,18 @@ export const TrashActionToolbarStrip: React.FC<
         }}
         onCancel={() => setConfirmEmpty(false)}
       />
+      </div>
 
       {trashOpStatus ? (
         <span
-          className="ml-auto font-mono text-[10px] text-accent-fg inline-flex items-center gap-1.5 truncate"
+          className="ml-auto self-end font-mono text-[10px] text-accent-fg inline-flex items-center gap-1.5 truncate"
           aria-live="polite"
         >
           <Loader2 className="w-3 h-3 animate-spin shrink-0" />
           <span>{formatTrashOpLabel(trashOpStatus, compact)}</span>
         </span>
       ) : (
-        <span className="ml-auto font-mono text-[10px] text-fg-3 truncate">
+        <span className="ml-auto self-end font-mono text-[10px] text-fg-3 truncate">
           {compact
             ? `${trashedCount.toLocaleString()} · ${formatBytesCompact(trashedTotalBytes)}`
             : `${trashedCount.toLocaleString()} ${pluralNoun} · ${formatBytesCompact(trashedTotalBytes)} · ${preservedSummarySuffix}`}
