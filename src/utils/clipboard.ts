@@ -38,6 +38,22 @@ export function toOsDisplayPath(filePath: string): string {
 }
 
 /**
+ * Extracts the parent directory path from a file path (handling both Windows `\`
+ * and POSIX `/` separators, as well as drive roots like `C:\kick.wav` -> `C:\`).
+ */
+export function getParentDirectoryPath(filePath: string): string {
+  const trimmed = filePath.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return "";
+  const lastSep = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  if (lastSep < 0) return "";
+  if (lastSep === 0) return trimmed.slice(0, 1);
+  if (lastSep === 2 && /^[A-Za-z]:/.test(trimmed)) {
+    return toOsDisplayPath(trimmed.slice(0, 3));
+  }
+  return toOsDisplayPath(trimmed.slice(0, lastSep));
+}
+
+/**
  * Formats one or more sample paths for clipboard copy, deduplicating identical paths
  * and joining multiple paths on separate lines.
  */

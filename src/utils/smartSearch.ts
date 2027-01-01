@@ -168,6 +168,26 @@ function scoreSingleTerm(
   return 0;
 }
 
+function scoreCandidateOption(
+  idx: IndexedSampleEntry,
+  opt: SearchCandidateTerm,
+  enableSynonyms: boolean
+): number {
+  if (opt.fileExt) {
+    const extMatches = opt.fileExtPrefix
+      ? idx.foldedExt.startsWith(opt.fileExt)
+      : idx.foldedExt === opt.fileExt;
+    if (!extMatches) return 0;
+    if (!opt.value) return 35;
+  }
+
+  const base = opt.isPhrase
+    ? scorePhraseCandidate(idx, opt.value)
+    : scoreSingleTerm(idx, opt.value, enableSynonyms && !opt.exactQuoted);
+  if (base <= 0) return 0;
+  return opt.fileExt ? base + 25 : base;
+}
+
 /**
  * Counts how many samples satisfy a Smart Search query without allocating a result
  * array or sorting matches — used for Smart Collection live badge counts.
@@ -201,13 +221,7 @@ export function countSmartSearchMatches(
       let matchedGroup = false;
       for (let o = 0; o < group.length; o++) {
         const opt = group[o];
-        const s = opt.isPhrase
-          ? scorePhraseCandidate(idx, opt.value)
-          : scoreSingleTerm(
-              idx,
-              opt.value,
-              enableSynonyms && !opt.exactQuoted
-            );
+        const s = scoreCandidateOption(idx, opt, enableSynonyms);
         if (s > 0) {
           matchedGroup = true;
           break;
@@ -269,13 +283,7 @@ export function executeSmartSearch(
 
       for (let o = 0; o < group.length; o++) {
         const opt = group[o];
-        const s = opt.isPhrase
-          ? scorePhraseCandidate(idx, opt.value)
-          : scoreSingleTerm(
-              idx,
-              opt.value,
-              enableSynonyms && !opt.exactQuoted
-            );
+        const s = scoreCandidateOption(idx, opt, enableSynonyms);
         if (s > bestGroupScore) {
           bestGroupScore = s;
           bestOptionValue = opt.value;
@@ -288,14 +296,16 @@ export function executeSmartSearch(
       }
 
       totalScore += bestGroupScore;
-      const checkStr = bestOptionValue.replace(/\s+/g, "");
-      if (
-        !idx.foldedStem.includes(bestOptionValue) &&
-        !idx.foldedStem.includes(checkStr)
-      ) {
-        allMatchedInFilename = false;
-      } else {
-        matchedSingleTokens.push(checkStr);
+      if (bestOptionValue) {
+        const checkStr = bestOptionValue.replace(/\s+/g, "");
+        if (
+          !idx.foldedStem.includes(bestOptionValue) &&
+          !idx.foldedStem.includes(checkStr)
+        ) {
+          allMatchedInFilename = false;
+        } else {
+          matchedSingleTokens.push(checkStr);
+        }
       }
     }
 

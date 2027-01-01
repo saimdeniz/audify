@@ -34,6 +34,7 @@ export function createSettingsAndBinSlice(
   | "refreshLicenseGroupCounts"
   | "copyAttributionForSamples"
   | "copySamplePaths"
+  | "copySampleFolderPaths"
   | "clearCreditToast"
   | "pauseCreditToast"
   | "resumeCreditToast"

@@ -221,6 +221,7 @@ export interface KeyboardShortcuts {
   removeFromCollection: string;
   addToBin: string;
   copyFilePath?: string;
+  copyFolderPath?: string;
   showInFolder?: string;
   findSimilar?: string;
   toggleMiniDock?: string;

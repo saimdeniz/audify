@@ -7,7 +7,7 @@ import {
 import type { StoreSliceContext } from "../types";
 
 export function createBinAndMiniDockActions(ctx: StoreSliceContext) {
-  const { set, get, applyInstantMemoryFilter } = ctx;
+  const { set, get, applyInstantMemoryFilter, emitNotice, getProfileEpoch } = ctx;
   const loadWindowActions = () => import("./miniDockWindowActions");
 
   return {
@@ -90,7 +90,9 @@ export function createBinAndMiniDockActions(ctx: StoreSliceContext) {
     },
 
     clearBin: () => {
+      const prevIds = [...get().binSampleIds];
       const wasFiltering = get().binFilterActive;
+      const clearEpoch = getProfileEpoch();
       safeSetItem(AUDIFY_STORAGE_KEYS.binSampleIds, JSON.stringify([]));
       set({
         binSampleIds: [],
@@ -103,6 +105,61 @@ export function createBinAndMiniDockActions(ctx: StoreSliceContext) {
         }
       }
       void get().persistActiveProfileSettings();
+
+      if (prevIds.length === 0) return;
+      const clearMsg =
+        prevIds.length === 1
+          ? "Cleared 1 track from Session Bin"
+          : `Cleared ${prevIds.length.toLocaleString()} tracks from Session Bin`;
+      emitNotice(clearMsg, "info", {
+        label: "Undo",
+        onClick: () => {
+          if (getProfileEpoch() !== clearEpoch) return;
+          const currentIds = get().binSampleIds;
+          const seen = new Set<number>(prevIds);
+          const restored = [...prevIds];
+          for (const id of currentIds) {
+            if (!seen.has(id)) {
+              seen.add(id);
+              restored.push(id);
+            }
+          }
+          safeSetItem(
+            AUDIFY_STORAGE_KEYS.binSampleIds,
+            JSON.stringify(restored)
+          );
+          if (wasFiltering) {
+            persistNavigationFilters(null, null, false, null);
+          }
+          set({
+            binSampleIds: restored,
+            ...(wasFiltering
+              ? {
+                  binFilterActive: true,
+                  folderFilter: null,
+                  selectedLicenseGroupId: null,
+                  favoriteOnly: false,
+                  recentOnly: false,
+                  trashFilterActive: false,
+                  duplicatesFilterActive: false,
+                  slicesFilterActive: false,
+                  layersFilterActive: false,
+                  selectedCollectionId: null,
+                }
+              : {}),
+            statusMessage:
+              prevIds.length === 1
+                ? "Restored 1 track to Session Bin"
+                : `Restored ${prevIds.length.toLocaleString()} tracks to Session Bin`,
+          });
+          if (wasFiltering || get().binFilterActive) {
+            if (!applyInstantMemoryFilter({ preserveMultiSelect: false })) {
+              void get().fetchSamples({ preserveMultiSelect: false });
+            }
+          }
+          void get().persistActiveProfileSettings();
+        },
+      });
     },
 
     setAutoBinOnNleDrag: (autoBinOnNleDrag: boolean) => {
@@ -201,5 +258,8 @@ export function createBinAndMiniDockActions(ctx: StoreSliceContext) {
 
     copySamplePaths: async (targetSamples?: SampleItem[]) =>
       (await loadWindowActions()).runCopySamplePaths(ctx, targetSamples),
+
+    copySampleFolderPaths: async (targetSamples?: SampleItem[]) =>
+      (await loadWindowActions()).runCopySampleFolderPaths(ctx, targetSamples),
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SampleItem } from "../types";
 import {
   formatPathsForClipboard,
+  getParentDirectoryPath,
   resolveTargetSamples,
   toOsDisplayPath,
 } from "./clipboard";
@@ -54,6 +55,27 @@ describe("clipboard path utilities", () => {
         "F:/Audio/kick.wav",
       ])
     ).toBe("F:\\Audio\\kick.wav\nF:\\Audio\\snare.wav");
+  });
+
+  it("extracts parent folder paths across Windows, drive-root, and POSIX paths and deduplicates cleanly", () => {
+    expect(getParentDirectoryPath("F:/data/sounds/sfx/kick.wav")).toBe(
+      "F:\\data\\sounds\\sfx"
+    );
+    expect(getParentDirectoryPath("F:\\data\\sounds\\sfx\\snare.wav")).toBe(
+      "F:\\data\\sounds\\sfx"
+    );
+    expect(getParentDirectoryPath("C:/kick.wav")).toBe("C:\\");
+    expect(getParentDirectoryPath("/Volumes/Audio/SFX/hit.wav")).toBe(
+      "/Volumes/Audio/SFX"
+    );
+    expect(getParentDirectoryPath("kick.wav")).toBe("");
+    expect(
+      formatPathsForClipboard([
+        getParentDirectoryPath("F:/Audio/SFX/kick.wav"),
+        getParentDirectoryPath("F:/Audio/SFX/snare.wav"),
+        getParentDirectoryPath("F:/Audio/Music/theme.mp3"),
+      ])
+    ).toBe("F:\\Audio\\SFX\nF:\\Audio\\Music");
   });
 
   it("resolves target samples in priority order: explicit > multi-select > selected", () => {

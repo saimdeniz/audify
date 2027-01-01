@@ -56,6 +56,7 @@ describe("useAppGlobalShortcuts search focus & playback transport", () => {
       requestMoveSamplesToTrash: originalState.requestMoveSamplesToTrash,
       findSimilarSamples: originalState.findSimilarSamples,
       copySamplePaths: originalState.copySamplePaths,
+      copySampleFolderPaths: originalState.copySampleFolderPaths,
       showInFolder: originalState.showInFolder,
     });
   });
@@ -180,8 +181,9 @@ describe("useAppGlobalShortcuts search focus & playback transport", () => {
     expect(stopPlayback).toHaveBeenCalledTimes(1);
   });
 
-  it("dispatches copySamplePaths and showInFolder shortcuts and ignores unbound empty shortcuts", () => {
+  it("dispatches copySamplePaths, copySampleFolderPaths, and showInFolder shortcuts and ignores unbound empty shortcuts", () => {
     const copySamplePaths = vi.fn().mockResolvedValue(undefined);
+    const copySampleFolderPaths = vi.fn().mockResolvedValue(undefined);
     const showInFolder = vi.fn().mockResolvedValue(undefined);
     const sample = {
       id: 42,
@@ -209,11 +211,13 @@ describe("useAppGlobalShortcuts search focus & playback transport", () => {
       shortcuts: {
         ...DEFAULT_SHORTCUTS,
         copyFilePath: "Ctrl+Shift+P",
+        copyFolderPath: "Ctrl+Shift+D",
         showInFolder: "Ctrl+Shift+E",
       },
       selectedSample: sample,
       selectedSampleIds: [42],
       copySamplePaths,
+      copySampleFolderPaths,
       showInFolder,
       isSettingsOpen: false,
       batchRenameSampleIds: null,
@@ -232,6 +236,17 @@ describe("useAppGlobalShortcuts search focus & playback transport", () => {
     expect(copySamplePaths).toHaveBeenCalledTimes(1);
     expect(copyEvt.defaultPrevented).toBe(true);
 
+    const copyFolderEvt = new KeyboardEvent("keydown", {
+      key: "D",
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(copyFolderEvt);
+    expect(copySampleFolderPaths).toHaveBeenCalledTimes(1);
+    expect(copyFolderEvt.defaultPrevented).toBe(true);
+
     const revealEvt = new KeyboardEvent("keydown", {
       key: "E",
       ctrlKey: true,
@@ -243,11 +258,12 @@ describe("useAppGlobalShortcuts search focus & playback transport", () => {
     expect(showInFolder).toHaveBeenCalledWith("F:/data/sounds/kick.wav");
     expect(revealEvt.defaultPrevented).toBe(true);
 
-    // Clearing copyFilePath to "" keeps it strictly disabled instead of falling back to default
+    // Clearing copyFilePath / copyFolderPath to "" keeps them strictly disabled instead of falling back to default
     useSampleStore.setState({
       shortcuts: {
         ...DEFAULT_SHORTCUTS,
         copyFilePath: "",
+        copyFolderPath: "",
       },
     });
     const unboundEvt = new KeyboardEvent("keydown", {
@@ -259,6 +275,16 @@ describe("useAppGlobalShortcuts search focus & playback transport", () => {
     });
     document.body.dispatchEvent(unboundEvt);
     expect(copySamplePaths).toHaveBeenCalledTimes(1);
+
+    const unboundFolderEvt = new KeyboardEvent("keydown", {
+      key: "D",
+      ctrlKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(unboundFolderEvt);
+    expect(copySampleFolderPaths).toHaveBeenCalledTimes(1);
   });
 
   it("keeps unbound toggleMiniDock/findSimilar disabled, blocks toggleMiniDock when settings open, and prevents default on empty selection", () => {

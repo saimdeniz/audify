@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCENT_COLORS } from "../constants/palettes";
 import {
   computeAccentOnColor,
@@ -13,10 +13,14 @@ import { applyThemeAndAccentToDom } from "../store/themeDom";
 import { useSampleStore } from "../store/useSampleStore";
 import type { ThemeMode } from "../types";
 import { InlineConfirmRowBar } from "./common/InlineConfirmDeleteButton";
+import { SavedLayerContextMenu } from "./layers/SavedLayerContextMenu";
+import { MiniDockContextMenu } from "./mini-dock/MiniDockContextMenu";
 import { EmptyTrashConfirmModal } from "./modals/EmptyTrashConfirmModal";
 import { BatchRenameModal } from "./modals/BatchRenameModal";
 import { QuickCreatePopover } from "./QuickCreatePopover";
 import { useActiveDrawerFilterCount } from "./sample-table/FilterDrawer";
+import { SessionBinGeneralControls } from "./sample-table/SessionBinGeneralControls";
+import { SliceContextMenu } from "./sample-table/SliceContextMenu";
 import { SidebarFolderContextMenu } from "./sidebar/SidebarFolderContextMenu";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -29,6 +33,10 @@ function FilterCountProbe() {
 }
 
 describe("Phase 4: WCAG 2.1 AA contrast, dialog a11y, and UI consistency", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   beforeEach(() => {
     useSampleStore.setState({
       favoriteOnly: false,
@@ -276,5 +284,287 @@ describe("Phase 4: WCAG 2.1 AA contrast, dialog a11y, and UI consistency", () =>
     const removeBtn = screen.getByRole("button", { name: "Remove" });
     expect(removeBtn.className).toContain("bg-danger");
     expect(removeBtn.className).toContain("text-danger-on");
+  });
+
+  it("aligns MiniDockContextMenu (Option 1A) order/labels/header with SampleContextMenu and exposes Copy Folder Path across item menus", () => {
+    const sample = {
+      id: 11,
+      library_id: 1,
+      file_path: "F:/Audio/Minecraft/death.wav",
+      file_name: "death.wav",
+      folder_path: "F:/Audio/Minecraft",
+      extension: "wav",
+      duration_ms: 900,
+      sample_rate: 48000,
+      channels: 2,
+      bit_depth: 24,
+      file_size: 4096,
+      is_favorite: false,
+      is_loop: false,
+      genre: "",
+      artist: "",
+      album: "",
+      year: "",
+      peaks_json: "[]",
+      created_at: "2026-12-01",
+      tags: [],
+    };
+    const copyFolderSpy = vi.fn().mockResolvedValue(undefined);
+    useSampleStore.setState({
+      samples: [sample],
+      selectedSampleIds: [sample.id],
+      enableLicensesSystem: true,
+      collections: [
+        {
+          id: 1,
+          name: "Favorites Pack",
+          color: "#3B82F6",
+          icon: "folder",
+          parent_id: null,
+          created_at: "",
+          sample_count: 1,
+        },
+      ],
+      tags: [{ id: 1, name: "Hit", color: "#3B82F6", sample_count: 1 }],
+      genres: [{ id: 1, name: "SFX", color: "#3B82F6", sample_count: 1 }],
+      copySampleFolderPaths: copyFolderSpy,
+    });
+
+    const { unmount } = render(
+      <MiniDockContextMenu
+        menu={{ sample, x: 24, y: 24 }}
+        onClose={vi.fn()}
+      />
+    );
+
+    // Header matches SampleContextMenu accent mono filename header
+    expect(screen.getByText("death.wav").className).toContain("text-accent-fg");
+
+    // Option 1A unified order & labels
+    const labels = screen
+      .getAllByRole("menuitem")
+      .map((el) => el.textContent ?? "");
+    const expectedOrder = [
+      "Add to Bin",
+      "Layers",
+      "Copy Credits",
+      "Add to Collection",
+      "Assign Tag",
+      "Assign Genre",
+      "Add to Favorites",
+      "Copy File Path",
+      "Copy Folder Path",
+      "Show in Explorer",
+      "Find Similar Sounds",
+    ];
+    let prevIdx = -1;
+    for (const label of expectedOrder) {
+      const foundIdx = labels.findIndex((txt) => txt.includes(label));
+      expect(foundIdx, `Missing "${label}" in MiniDockContextMenu`).toBeGreaterThan(prevIdx);
+      prevIdx = foundIdx;
+    }
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /Copy Folder Path/i }));
+    expect(copyFolderSpy).toHaveBeenCalledWith([sample]);
+    unmount();
+
+    // SliceContextMenu & SavedLayerContextMenu both include Copy Folder Path
+    const sliceEntry = {
+      id: 7,
+      slice_name: "hit_slice.wav",
+      slice_path: "F:/Audify/user/slices/hit_slice.wav",
+      source_sample_id: 11,
+      source_file_name: "death.wav",
+      source_file_path: "F:/Audio/Minecraft/death.wav",
+      start_sec: 0,
+      end_sec: 0.5,
+      duration_ms: 500,
+      sample_rate: 48000,
+      channels: 2,
+      bit_depth: 24,
+      pitch_semitones: 0,
+      micro_fade: true,
+      peaks_json: "[]",
+      is_favorite: false,
+      created_at: "2026-12-01",
+      file_exists: true,
+    };
+    const sliceRender = render(
+      <SliceContextMenu
+        contextMenu={{ x: 20, y: 20, entry: sliceEntry, targetIds: [7] }}
+        setContextMenu={vi.fn()}
+        sliceByIdMap={new Map([[7, sliceEntry]])}
+      />
+    );
+    expect(
+      screen.getByRole("menuitem", { name: /Copy Folder Path/i })
+    ).toBeTruthy();
+    sliceRender.unmount();
+
+    const layerEntry = {
+      id: 9,
+      layer_name: "Impact_Boom.wav",
+      layer_path: "F:/Audify/user/layers/Impact_Boom.wav",
+      duration_ms: 1200,
+      lane_count: 2,
+      clip_count: 2,
+      sample_rate: 48000,
+      channels: 2,
+      bit_depth: 24,
+      recipe_json: "{}",
+      peaks_json: "[]",
+      is_favorite: false,
+      created_at: "2026-12-01",
+      updated_at: "2026-12-01",
+      file_exists: true,
+    };
+    render(
+      <SavedLayerContextMenu
+        menu={{ entry: layerEntry, x: 20, y: 20 }}
+        mode="saved"
+        allEntries={[layerEntry]}
+        selectedLayerIds={[9]}
+        selectedSet={new Set([9])}
+        onClose={vi.fn()}
+        onPreviewLayer={vi.fn()}
+        onEditInLayers={vi.fn()}
+        onToggleFavorite={vi.fn()}
+        onToggleFavoritesBatch={vi.fn()}
+        onOpenRenameModal={vi.fn()}
+        onRevealInExplorer={vi.fn()}
+        onTrashLayers={vi.fn()}
+        onRestoreLayers={vi.fn()}
+        onEmptyLayers={vi.fn()}
+      />
+    );
+    expect(
+      screen.getByRole("menuitem", { name: /Copy Folder Path/i })
+    ).toBeTruthy();
+  });
+
+  it("pins SessionBinGeneralControls status to bottom-right, arms Clear Bin in a single flat button, and supports Undo toast restore", () => {
+    const samples = [
+      {
+        id: 1,
+        library_id: 1,
+        file_path: "F:/Audio/a.wav",
+        file_name: "a.wav",
+        folder_path: "F:/Audio",
+        extension: "wav",
+        duration_ms: 400,
+        sample_rate: 48000,
+        channels: 2,
+        bit_depth: 24,
+        file_size: 2048,
+        is_favorite: false,
+        is_loop: false,
+        genre: "",
+        artist: "",
+        album: "",
+        year: "",
+        peaks_json: "[]",
+        created_at: "2026-12-01",
+        tags: [],
+      },
+      {
+        id: 2,
+        library_id: 1,
+        file_path: "F:/Audio/b.wav",
+        file_name: "b.wav",
+        folder_path: "F:/Audio",
+        extension: "wav",
+        duration_ms: 400,
+        sample_rate: 48000,
+        channels: 2,
+        bit_depth: 24,
+        file_size: 2048,
+        is_favorite: false,
+        is_loop: false,
+        genre: "",
+        artist: "",
+        album: "",
+        year: "",
+        peaks_json: "[]",
+        created_at: "2026-12-01",
+        tags: [],
+      },
+    ];
+    const origClearBin = useSampleStore.getState().clearBin;
+    const clearBinSpy = vi.fn();
+    vi.useFakeTimers();
+    try {
+      useSampleStore.setState({
+        allProfileSamples: samples,
+        rawSamples: samples,
+        binSampleIds: [1, 2],
+        binFilterActive: true,
+        selectedSampleIds: [],
+        clearBin: clearBinSpy,
+      });
+
+      const { container } = render(<SessionBinGeneralControls />);
+      const root = container.firstElementChild as HTMLElement;
+      expect(root.className).toContain("flex-1");
+      expect(root.className).toContain("items-start");
+      expect(root.className).toContain("justify-between");
+
+      const statusText = screen.getByText(/2 tracks in Session Bin/i);
+      expect(statusText.parentElement?.className).toContain("self-end");
+
+      // 1st click arms the same single flat button (zero modal popup, zero nested box)
+      fireEvent.click(screen.getByRole("button", { name: "Clear Bin" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      const armedBtn = screen.getByRole("button", { name: "Clear 2 tracks?" });
+      expect(armedBtn.className).toContain("bg-accent-soft");
+      expect(armedBtn.className).toContain("border-accent");
+      expect(clearBinSpy).not.toHaveBeenCalled();
+
+      // Immediate double-click within guard window is safely ignored
+      fireEvent.click(armedBtn);
+      expect(clearBinSpy).not.toHaveBeenCalled();
+
+      // Escape disarms cleanly
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("button", { name: "Clear 2 tracks?" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Clear Bin" })).toBeTruthy();
+
+      // Re-arm, wait past guard window, click again to confirm
+      fireEvent.click(screen.getByRole("button", { name: "Clear Bin" }));
+      act(() => {
+        vi.advanceTimersByTime(350);
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Clear 2 tracks?" }));
+      expect(clearBinSpy).toHaveBeenCalledTimes(1);
+
+      // Verify real store clearBin emits an Undo toast action that restores Session Bin
+      useSampleStore.setState({
+        clearBin: origClearBin,
+        binSampleIds: [1, 2],
+        binFilterActive: true,
+      });
+      act(() => {
+        useSampleStore.getState().clearBin();
+      });
+      expect(useSampleStore.getState().binSampleIds).toEqual([]);
+      expect(useSampleStore.getState().binFilterActive).toBe(false);
+      const notice = useSampleStore.getState().statusNotice;
+      expect(notice?.message).toMatch(/Cleared 2 tracks from Session Bin/i);
+      expect(notice?.actionLabel).toBe("Undo");
+      expect(typeof notice?.onAction).toBe("function");
+
+      act(() => {
+        notice?.onAction?.();
+      });
+      expect(useSampleStore.getState().binSampleIds).toEqual([1, 2]);
+      expect(useSampleStore.getState().binFilterActive).toBe(true);
+    } finally {
+      useSampleStore.setState({
+        clearBin: origClearBin,
+        statusNotice: null,
+        binSampleIds: [],
+        binFilterActive: false,
+      });
+      vi.useRealTimers();
+    }
   });
 });

@@ -84,6 +84,24 @@ export function handleFileUtilityShortcuts(
     return true;
   }
 
+  const copyFolderKey =
+    state.shortcuts.copyFolderPath ?? DEFAULT_SHORTCUTS.copyFolderPath ?? "";
+  if (
+    copyFolderKey &&
+    (textEntryOnly
+      ? isSafeGlobalShortcutInTextEntry(e, copyFolderKey)
+      : matchesShortcut(e, copyFolderKey))
+  ) {
+    e.preventDefault();
+    if (
+      !e.repeat &&
+      (state.selectedSampleIds.length > 0 || state.selectedSample)
+    ) {
+      void state.copySampleFolderPaths();
+    }
+    return true;
+  }
+
   const revealKey =
     state.shortcuts.showInFolder ?? DEFAULT_SHORTCUTS.showInFolder ?? "";
   if (

@@ -122,8 +122,8 @@ export const ContextMenuAiActions: React.FC<ContextMenuAiActionsProps> = ({
           icon={<Tags className="w-3.5 h-3.5 text-accent-fg" />}
           label={
             isMultiContext
-              ? `Learn Tags from Manual Labels (${targetIds.length})`
-              : "Learn Tags from Manual Labels (k-NN)"
+              ? `Learn Tags (k-NN · ${targetIds.length})`
+              : "Learn Tags (k-NN)"
           }
           title="Vote tags from acoustically similar samples you already tagged manually (reuses YAMNet vectors, zero extra model)"
         />

@@ -19,6 +19,7 @@ export const DEFAULT_SHORTCUTS: KeyboardShortcuts = {
   removeFromCollection: "Delete",
   addToBin: "b",
   copyFilePath: "Ctrl+Shift+P",
+  copyFolderPath: "Ctrl+Shift+D",
   showInFolder: "Ctrl+Shift+E",
   findSimilar: "Shift+Enter",
   toggleMiniDock: "Ctrl+M",

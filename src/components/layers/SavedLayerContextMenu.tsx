@@ -4,6 +4,7 @@ import {
   ArchiveRestore,
   Copy,
   FolderOpen,
+  Folders,
   Layers,
   Pencil,
   Play,
@@ -14,7 +15,11 @@ import { DEFAULT_SHORTCUTS } from "../../constants/shortcuts";
 import { Z_INDEX } from "../../constants/zIndex";
 import { useSampleStore } from "../../store/useSampleStore";
 import type { LayerHistoryEntry } from "../../types";
-import { copyTextToClipboard } from "../../utils/clipboard";
+import {
+  copyTextToClipboard,
+  formatPathsForClipboard,
+  getParentDirectoryPath,
+} from "../../utils/clipboard";
 import { formatShortcutDisplay } from "../../utils/shortcuts";
 import { handleContextMenuKeyDown, MenuItem } from "../common/MenuItem";
 
@@ -148,6 +153,10 @@ export const SavedLayerContextMenu: React.FC<SavedLayerContextMenuProps> = ({
     shortcuts.copyFilePath ?? DEFAULT_SHORTCUTS.copyFilePath,
     { compact: true }
   );
+  const copyFolderLabel = formatShortcutDisplay(
+    shortcuts.copyFolderPath ?? DEFAULT_SHORTCUTS.copyFolderPath,
+    { compact: true }
+  );
   const showInFolderLabel = formatShortcutDisplay(
     shortcuts.showInFolder ?? DEFAULT_SHORTCUTS.showInFolder,
     { compact: true }
@@ -266,6 +275,36 @@ export const SavedLayerContextMenu: React.FC<SavedLayerContextMenuProps> = ({
                   paths.length === 1
                     ? "Copied layer file path"
                     : `Copied ${paths.length} layer paths`
+                );
+              }
+            }}
+          />
+
+          <MenuItem
+            compactHeight
+            tone="accent"
+            icon={<Folders className="w-3.5 h-3.5 text-accent-fg" />}
+            label="Copy Folder Path"
+            rightSlot={
+              copyFolderLabel ? (
+                <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+                  {copyFolderLabel}
+                </span>
+              ) : undefined
+            }
+            onClick={async () => {
+              const folderText = formatPathsForClipboard(
+                effectiveTargets.map((e) => getParentDirectoryPath(e.layer_path))
+              );
+              onClose();
+              if (!folderText) return;
+              const ok = await copyTextToClipboard(folderText);
+              if (ok) {
+                const lineCount = folderText.split("\n").length;
+                setStatusMessage(
+                  lineCount === 1
+                    ? `Copied folder path: ${folderText}`
+                    : `Copied ${lineCount} folder paths to clipboard`
                 );
               }
             }}

@@ -91,6 +91,11 @@ const SHORTCUT_GROUPS: {
         desc: "Copy selected track file path(s) to clipboard",
       },
       {
+        key: "copyFolderPath",
+        label: "Copy folder path(s)",
+        desc: "Copy parent folder path(s) of selected track(s) to clipboard",
+      },
+      {
         key: "showInFolder",
         label: "Show in Explorer",
         desc: "Reveal the selected sample in Windows Explorer",

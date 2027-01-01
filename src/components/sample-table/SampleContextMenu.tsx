@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FileCheck2,
   FolderOpen,
+  Folders,
   Hash,
   Inbox,
   Layers,
@@ -18,6 +19,7 @@ import { DEFAULT_SHORTCUTS } from "../../constants/shortcuts";
 import { Z_INDEX } from "../../constants/zIndex";
 import { useSampleStore } from "../../store/useSampleStore";
 import { Collection, SampleItem } from "../../types";
+import { getParentDirectoryPath } from "../../utils/clipboard";
 import { formatShortcutDisplay } from "../../utils/shortcuts";
 import {
   handleContextMenuKeyDown,
@@ -76,6 +78,7 @@ export const SampleContextMenu: React.FC<SampleContextMenuProps> = ({
     (s) => s.copyAttributionForSamples
   );
   const copySamplePaths = useSampleStore((s) => s.copySamplePaths);
+  const copySampleFolderPaths = useSampleStore((s) => s.copySampleFolderPaths);
   const removeSamplesFromCollection = useSampleStore(
     (s) => s.removeSamplesFromCollection
   );
@@ -130,6 +133,19 @@ export const SampleContextMenu: React.FC<SampleContextMenuProps> = ({
     [targetSamplesList]
   );
 
+  const uniqueFolderCount = useMemo(() => {
+    const folders = new Set<string>();
+    const source =
+      targetSamplesList.length > 0 ? targetSamplesList : [activeContextSample];
+    for (const s of source) {
+      const folder = (
+        s.folder_path?.trim() || getParentDirectoryPath(s.file_path)
+      ).toLowerCase();
+      if (folder) folders.add(folder);
+    }
+    return folders.size;
+  }, [targetSamplesList, activeContextSample]);
+
   // Dynamic horizontal & vertical submenu flip so submenus never overflow viewport edges
   const flipSubmenuLeft =
     typeof window !== "undefined" &&
@@ -162,6 +178,10 @@ export const SampleContextMenu: React.FC<SampleContextMenuProps> = ({
   const isVaultLocked = Boolean(sampleLib?.is_read_only);
   const copyPathShortcutLabel = formatShortcutDisplay(
     shortcuts.copyFilePath ?? DEFAULT_SHORTCUTS.copyFilePath,
+    { compact: true }
+  );
+  const copyFolderShortcutLabel = formatShortcutDisplay(
+    shortcuts.copyFolderPath ?? DEFAULT_SHORTCUTS.copyFolderPath,
     { compact: true }
   );
   const showInFolderShortcutLabel = formatShortcutDisplay(
@@ -478,6 +498,32 @@ export const SampleContextMenu: React.FC<SampleContextMenuProps> = ({
           copyPathShortcutLabel ? (
             <span className="font-mono text-[9.5px] text-fg-3 ml-1">
               {copyPathShortcutLabel}
+            </span>
+          ) : undefined
+        }
+      />
+
+      <MenuItem
+        compactHeight
+        tone="accent"
+        onMouseEnter={clearSubmenuHover}
+        onClick={async () => {
+          const list = isMultiContext
+            ? targetSamplesList
+            : [activeContextSample];
+          setContextMenu(null);
+          await copySampleFolderPaths(list);
+        }}
+        icon={<Folders className="w-3.5 h-3.5 text-accent-fg" />}
+        label={
+          uniqueFolderCount > 1
+            ? `Copy Folder Paths (${uniqueFolderCount})`
+            : "Copy Folder Path"
+        }
+        rightSlot={
+          copyFolderShortcutLabel ? (
+            <span className="font-mono text-[9.5px] text-fg-3 ml-1">
+              {copyFolderShortcutLabel}
             </span>
           ) : undefined
         }

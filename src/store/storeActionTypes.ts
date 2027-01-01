@@ -225,6 +225,7 @@ export interface SampleProfileAndLicenseActions {
   refreshLicenseGroupCounts: () => Promise<void>;
   copyAttributionForSamples: (targetSamples?: SampleItem[]) => Promise<void>;
   copySamplePaths: (targetSamples?: SampleItem[]) => Promise<void>;
+  copySampleFolderPaths: (targetSamples?: SampleItem[]) => Promise<void>;
   clearCreditToast: () => void;
   pauseCreditToast: () => void;
   resumeCreditToast: () => void;
